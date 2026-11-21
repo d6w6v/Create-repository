@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Groove Arcade</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Noto+Sans+KR:wght@400;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <main id="menu">
+    <div class="wrap">
+      <header class="marquee">
+        <span class="kicker">SIDE A · 4 TRACKS · ALL BEATS SYNTHESIZED</span>
+        <h1>GROOVE ARCADE</h1>
+        <p class="lede">디스코, 뉴잭스윙, 붐뱁, 지펑크. 네 가지 그루브로 만든 리듬 게임 네 판. 소리를 켜고 골라.</p>
+      </header>
+      <div id="cards"></div>
+      <p class="foot">모든 비트와 베이스는 브라우저에서 실시간으로 합성돼. 게임 중 ESC 또는 QUIT 으로 나가기.</p>
+    </div>
+  </main>
+  <section id="play" hidden>
+    <canvas id="cv"></canvas>
+    <div id="hud">
+      <button id="hud-quit" type="button">QUIT</button>
+      <span id="hud-title"></span>
+      <span id="hud-combo"></span>
+      <span id="hud-score">0</span>
+    </div>
+    <div id="result" hidden>
+      <div class="panel">
+        <div id="r-title"></div>
+        <div id="r-rank">S</div>
+        <div id="r-verdict"></div>
+        <dl class="stats">
+          <div><dt>SCORE</dt><dd id="r-score">0</dd></div>
+          <div><dt>BEST</dt><dd id="r-best">0</dd></div>
+          <div><dt>MAX COMBO</dt><dd id="r-combo">0</dd></div>
+          <div><dt>ACCURACY</dt><dd id="r-acc">0%</dd></div>
+        </dl>
+        <div id="r-counts"></div>
+        <div class="row">
+          <button id="r-again" class="btn go" type="button">한 판 더</button>
+          <button id="r-menu" class="btn" type="button">게임 선택</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+<script src="funk.js"></script>
+<script src="main.js"></script>
+<script src="g1-disco.js"></script>
+<script src="g2-swing.js"></script>
+<script src="g3-director.js"></script>
+<script src="g4-lowrider.js"></script>
+</body>
+</html>
