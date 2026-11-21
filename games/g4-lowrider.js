@@ -1,10 +1,10 @@
-// SUNSET HOPPER — cruise the boulevard and hit the hydraulic switches on the beat.
+// SUNSET HOPPER — top-down cruising. Weave through traffic, hop the potholes, stack the gold.
 GAMES.push({
-  id: 'lowrider', title: 'SUNSET HOPPER', genre: 'G-FUNK', col: C.violet,
-  sub: '로우라이더 크루징',
-  how: '도로 위 스위치가 차 밑 링에 닿는 순간 눌러. ← 뒤 바운스, ↑/스페이스 점프, → 앞 바운스.',
+  id: 'lowrider', title: 'SUNSET HOPPER', kind: 'DRIVING', genre: 'G-FUNK', col: C.violet,
+  sub: '로우라이더 드라이빙',
+  how: '← → 로 차선을 바꿔 차를 피하고, 스페이스/↑ 로 하이드로릭 점프를 해서 포트홀을 넘어. 금화는 다 챙겨.',
   keys: { ArrowLeft: 0, KeyA: 0, ArrowUp: 1, Space: 1, KeyW: 1, ArrowRight: 2, KeyD: 2 },
-  pad: [{ label: 'REAR', key: '← 뒤', col: C.hot }, { label: 'HOP', key: '↑ 점프', col: C.gold }, { label: 'FRONT', key: '→ 앞', col: C.cyan }],
+  pad: [{ label: '<', col: C.hot }, { label: 'HOP', col: C.gold }, { label: '>', col: C.cyan }],
   song: {
     bpm: 96, swing: 0.1, len: 26, prog: [31, 31, 36, 38], chords: ['m7', 'm7', 'm9', '9'],
     k: ['x..x....x.x.....', 'x..x....x.x...x.'], s: ['....x.......x...'], c: ['....x.......x...'], h: ['x.x.x.x.x.x.x.x.'],
@@ -12,94 +12,81 @@ GAMES.push({
     stab: ['....x.......x...'],
     lead: ['. . . . . . . . . . . . . . . .', '. . . . . . . . . . . . . . . .', '19 . . . . . . . 17 . . . 15 . 12 .', '12 . . . . . 15 . 14 . . . . . . .']
   },
+  layout(H) { this.rw = Math.min(H.W - 44, 116); this.rx = Math.round((H.W - this.rw) / 2); this.lw = this.rw / 4; this.cy = H.bot - 22; },
   start(H) {
-    const T = [
-      [[0, 0], [8, 2]], [[0, 0], [4, 2], [8, 0], [12, 2]], [[0, 0], [4, 2], [8, 1], [12, 1]],
-      [[0, 0], [2, 2], [4, 0], [8, 1], [12, 2]], [[0, 0], [2, 2], [4, 0], [6, 2], [8, 1], [12, 1], [14, 1]]
-    ];
-    const notes = [];
-    for (let b = 2; b < 25; b++) {
-      const lvl = Math.min(4, Math.floor((b - 2) / 5) + (b % 2));
-      for (const [s, lane] of T[lvl]) notes.push({ t: H.at(b, s), lane });
-    }
-    this.tr = H.track(notes);
-    this.y = [0, 0, 0]; this.v = [0, 0, 0]; // rear, air, front
-    this.rings = [];
+    this.x = H.W / 2; this.z = 0; this.vz = 0; this.lives = 3; this.inv = 0; this.coins = 0; this.scroll = 0; this.spawn = 1.5; this.ents = []; this.hops = 0;
   },
-  input(lane, H) {
-    const j = H.hit(this.tr, lane);
-    const pow = j && j !== 'MISS' ? 1 : 0.45;
-    this.v[lane] = (lane === 1 ? 430 : 330) * pow;
-    if (j && j !== 'MISS') this.rings.push({ at: performance.now(), col: this.pad[lane].col });
+  input(i, H) { if (i === 1 && this.z === 0) { this.vz = 96; Funk.V.blip(Funk.now(), 55, 0.1); } },
+  crash(H) {
+    this.lives--; this.inv = 1.6; Funk.V.snare(Funk.now()); H.say('CRASH', C.hot);
+    if (this.lives <= 0) H.end();
   },
   update(H, dt) {
-    for (let i = 0; i < 3; i++) {
-      this.v[i] -= (i === 1 ? 1500 : 1300) * dt; this.y[i] += this.v[i] * dt;
-      if (this.y[i] < 0) { this.y[i] = 0; this.v[i] = this.v[i] < -120 ? -this.v[i] * 0.3 : 0; }
+    const speed = this.speed = 95 + Math.min(80, H.t * 1.4);
+    this.scroll += speed * dt; H.score += speed * dt * 0.4; this.inv = Math.max(0, this.inv - dt);
+    this.x += ((H.held[2] ? 1 : 0) - (H.held[0] ? 1 : 0)) * 95 * dt;
+    this.x = Math.max(this.rx + 7, Math.min(this.rx + this.rw - 7, this.x));
+    if (this.z > 0 || this.vz > 0) { this.vz -= 340 * dt; this.z += this.vz * dt; if (this.z <= 0) { this.z = 0; this.vz = 0; } }
+    this.spawn -= dt;
+    if (this.spawn <= 0) {
+      this.spawn = Math.max(0.42, 0.85 - H.t * 0.006);
+      const lane = Math.floor(Math.random() * 4), lx = this.rx + (lane + 0.5) * this.lw, r = Math.random();
+      if (r < 0.5) this.ents.push({ k: 'car', x: lx, y: -24, w: 12, h: 20, v: 0.5 + Math.random() * 0.2, col: [C.hot, C.cyan, C.lime, C.gold][Math.floor(Math.random() * 4)] });
+      else if (r < 0.72) { const l2 = Math.min(2, lane); this.ents.push({ k: 'hole', x: this.rx + (l2 + 1) * this.lw, y: -10, w: this.lw * 2 - 4, h: 7, v: 1 }); }
+      else for (let i = 0; i < 3; i++) this.ents.push({ k: 'coin', x: lx, y: -10 - i * 14, w: 6, h: 6, v: 1 });
     }
+    for (const e of this.ents) {
+      e.y += speed * e.v * dt;
+      if (e.dead || Math.abs(e.x - this.x) > (e.w + 10) / 2 || Math.abs(e.y - this.cy) > (e.h + 18) / 2) continue;
+      if (e.k === 'coin') { e.dead = true; this.coins++; H.score += 100; Funk.V.blip(Funk.now(), 88, 0.07); H.say('+100', C.gold); }
+      else if (e.k === 'hole') { if (this.z > 2) { if (!e.cleared) { e.cleared = true; this.hops++; H.score += 150; H.say('HOP +150', C.cyan); } } else if (!this.inv) { e.dead = true; this.crash(H); } }
+      else if (!this.inv) { e.dead = true; this.crash(H); }
+    }
+    this.ents = this.ents.filter(e => !e.dead && e.y < H.Hh + 30);
   },
-  judgeAt: H => ({ x: H.W * 0.3, y: H.pad.y - 190 }),
+  judgeAt(H) { return { x: this.x, y: this.cy - 30 }; },
+  car(g, x, y, col, lights) {
+    x = Math.round(x) - 6; y = Math.round(y) - 10;
+    Px.rect(g, x, y, 12, 20, col); Px.rect(g, x + 1, y - 1, 10, 1, col); Px.rect(g, x + 1, y + 20, 10, 1, col);
+    Px.rect(g, x + 2, y + 5, 8, 3, '#0d0618'); Px.rect(g, x + 2, y + 13, 8, 2, '#0d0618'); Px.rect(g, x + 2, y + 8, 8, 5, 'rgba(255,255,255,.25)');
+    Px.rect(g, x + 1, y, 3, 1, lights); Px.rect(g, x + 8, y, 3, 1, lights);
+    Px.rect(g, x - 1, y + 3, 1, 4, '#0d0618'); Px.rect(g, x + 12, y + 3, 1, 4, '#0d0618'); Px.rect(g, x - 1, y + 14, 1, 4, '#0d0618'); Px.rect(g, x + 12, y + 14, 1, 4, '#0d0618');
+  },
   draw(g, H) {
-    const { W, Hh, pad, pulse, t } = H, road = pad.y - 78, speed = Math.min(300, W * 0.55), carX = Math.max(W * 0.3, Math.min(44, W / 9) * 3);
-    const sky = g.createLinearGradient(0, 0, 0, road);
-    sky.addColorStop(0, '#2a0f52'); sky.addColorStop(0.55, '#c2306e'); sky.addColorStop(1, '#ffb347');
-    g.fillStyle = sky; g.fillRect(0, 0, W, road);
-    // sun with slats
-    const sx = W * 0.68, sr = Math.min(W, road) * 0.2, sy = road - sr * 0.55;
-    g.save(); g.beginPath(); g.rect(0, 0, W, road); g.clip();
-    g.fillStyle = '#ffe08a'; g.beginPath(); g.arc(sx, sy, sr + pulse * 4, 0, 7); g.fill();
-    g.fillStyle = '#e0457a';
-    for (let i = 0; i < 5; i++) g.fillRect(sx - sr - 6, sy + sr * (0.12 + i * 0.19), sr * 2 + 12, 3 + i * 1.6);
-    // far hills
-    g.fillStyle = '#5a1c63'; g.beginPath(); g.moveTo(0, road);
-    for (let x = 0; x <= W; x += 20) g.lineTo(x, road - 26 - Math.sin((x + t * 12) * 0.012) * 18 - Math.sin((x + t * 12) * 0.031) * 8);
-    g.lineTo(W, road); g.fill();
-    // palms (parallax)
-    for (let i = 0; i < 6; i++) {
-      const gap = 240, x = ((i * gap - t * speed * 0.45) % (gap * 6) + gap * 6) % (gap * 6) - gap, h = 120 + (i % 3) * 26;
-      g.strokeStyle = '#1b0a2c'; g.lineWidth = 7; g.lineCap = 'round';
-      g.beginPath(); g.moveTo(x, road); g.quadraticCurveTo(x + 12, road - h * 0.5, x + 4, road - h); g.stroke();
-      g.lineWidth = 5;
-      for (let k = 0; k < 7; k++) {
-        const a = -Math.PI * (0.02 + k / 6 * 0.96), ex = x + 4 + Math.cos(a) * 46, ey = road - h + Math.sin(a) * 26 + 18;
-        g.beginPath(); g.moveTo(x + 4, road - h); g.quadraticCurveTo(x + 4 + Math.cos(a) * 30, road - h + Math.sin(a) * 34, ex, ey); g.stroke();
-      }
+    const { W, Hh, top, t } = H, { rx, rw, lw } = this, s = Math.floor(this.scroll);
+    // beach on the left, boardwalk on the right, all in sunset light
+    Px.rect(g, 0, 0, W, Hh, '#e8935a');
+    Px.rect(g, 0, 0, Math.max(4, rx * 0.4), Hh, '#c2306e');
+    for (let y = -8 + (s >> 2) % 8; y < Hh; y += 8) Px.rect(g, Math.max(4, rx * 0.4) - 2 + Math.round(Math.sin((y - (s >> 2)) * 0.4) * 1.5), y, 2, 5, '#ffd9a0');
+    Px.rect(g, rx + rw + 6, 0, W, Hh, '#b5564a');
+    for (let y = -12 + s % 12; y < Hh; y += 12) Px.rect(g, rx + rw + 6, y, W, 1, '#8a3a40');
+    // palms scrolling past
+    for (let i = Math.floor(s / 70) - 1; i * 70 - s < Hh; i++) for (const side of [0, 1]) {
+      const px = side ? rx + rw + 12 : rx - 12, py = Hh - (i * 70 - s) - (side ? 30 : 0);
+      Px.rect(g, px + 2, py + 3, 9, 9, 'rgba(60,10,50,.35)');
+      for (const [dx, dy, w, h] of [[-5, -1, 11, 3], [-1, -5, 3, 11], [-4, -4, 3, 3], [2, -4, 3, 3], [-4, 2, 3, 3], [2, 2, 3, 3]]) Px.rect(g, px + dx, py + dy, w, h, '#1f6e4a');
+      Px.rect(g, px - 1, py - 1, 3, 3, '#7a4a2a');
     }
-    g.restore();
     // road
-    g.fillStyle = '#150a22'; g.fillRect(0, road, W, Hh - road);
-    g.fillStyle = C.ink; g.fillRect(0, road, W, 3);
-    g.fillStyle = 'rgba(255,241,214,.5)';
-    for (let x = -((t * speed) % 90); x < W; x += 90) g.fillRect(x, road + 40, 46, 5);
-    // hit ring + switches riding the road toward it
-    const ry = road + 42;
-    g.strokeStyle = C.ink; g.lineWidth = 3; g.globalAlpha = 0.6 + pulse * 0.4;
-    g.beginPath(); g.arc(carX, ry, 22, 0, 7); g.stroke(); g.globalAlpha = 1;
-    const G = ['◀', '▲', '▶'];
-    for (const n of this.tr.notes) {
-      const d = n.t - t;
-      if (d > 4) break;
-      if ((n.done && n.j !== 'MISS') || d < -0.4) continue;
-      const x = carX + d * speed;
-      if (x > W + 30) continue;
-      g.globalAlpha = n.done ? 0.25 : 1;
-      g.fillStyle = this.pad[n.lane].col; g.beginPath(); g.arc(x, ry, n.lane === 1 ? 20 : 17, 0, 7); g.fill();
-      Art.text(g, G[n.lane], x, ry + 1, 17, C.deep, BODY);
+    Px.rect(g, rx - 3, 0, rw + 6, Hh, '#ffe9c2'); Px.rect(g, rx, 0, rw, Hh, '#2b1a3d');
+    for (let l = 1; l < 4; l++) for (let y = -16 + s % 16; y < Hh; y += 16) Px.rect(g, rx + l * lw - 1, y, 1, 8, l === 2 ? C.gold : '#8f86a8');
+    for (const e of this.ents) {
+      if (e.k === 'hole') { Px.rect(g, e.x - e.w / 2, e.y - 3, e.w, 7, '#0d0618'); Px.rect(g, e.x - e.w / 2 + 2, e.y - 4, e.w - 4, 9, '#0d0618'); Px.rect(g, e.x - e.w / 2, e.y - 4, e.w, 1, C.gold); }
+      else if (e.k === 'coin') { const w = [6, 4, 2, 4][Math.floor(t * 8 + e.y * 0.05) & 3]; Px.rect(g, e.x - w / 2, e.y - 3, w, 6, C.gold); Px.rect(g, e.x - w / 2, e.y - 3, 1, 6, '#fff3b0'); }
+      else this.car(g, e.x, e.y, e.col, '#ff2b2b');
     }
-    g.globalAlpha = 1;
-    const nowMs = performance.now();
-    this.rings = this.rings.filter(r => nowMs - r.at < 320);
-    for (const r of this.rings) {
-      const a = (nowMs - r.at) / 320;
-      g.strokeStyle = r.col; g.globalAlpha = 1 - a; g.lineWidth = 4;
-      g.beginPath(); g.arc(carX, ry, 22 + a * 40, 0, 7); g.stroke();
+    // the lowrider: shadow stays on the road, body lifts with the hop
+    const z = Math.round(this.z);
+    g.globalAlpha = 0.4; Px.rect(g, this.x - 6 + z / 2, this.cy - 9 + z / 2, 12, 20, '#000'); g.globalAlpha = 1;
+    if (!this.inv || Math.floor(t * 14) % 2) {
+      this.car(g, this.x, this.cy - z, C.violet, C.gold);
+      Px.rect(g, Math.round(this.x) - 1, this.cy - z - 10, 2, 20, C.ink);
     }
-    g.globalAlpha = 1;
-    // car
-    const s = Math.min(44, W / 9), air = this.y[1] * 0.3;
-    g.fillStyle = 'rgba(0,0,0,.45)'; g.beginPath(); g.ellipse(carX, road + 6, s * 2.6 * (1 - air / 400), 7, 0, 0, 7); g.fill();
-    Art.car(g, carX, road + 4, s, this.y[0] * 0.3 + pulse * 2, this.y[2] * 0.3 + pulse * 2, air, C.violet, t * 9);
-    if (H.beat < 8) Art.text(g, H.beat < 4 ? 'CRUISIN\'' : ['4', '3', '2', '1'][Math.floor(H.beat) - 4] || '', W / 2, road * 0.3, 32, C.ink);
+    for (let i = 0; i < 3; i++) Px.rect(g, 6 + i * 8, top + 4, 6, 6, i < this.lives ? C.hot : '#5a3a4a');
+    Px.text(g, '$' + this.coins, W - 5, top + 3, C.gold, 'right');
+    if (H.beat < 6) Px.text(g, 'CRUISE!', W / 2, Hh * 0.3, C.ink);
   },
-  verdict: (H, r) => ({ S: '선셋 대로 전체가 널 쳐다봐.', A: '하이드로릭이 박자를 탔어.', B: '서스펜션 워밍업 끝. 한 바퀴 더!', C: '스위치는 비트에 맞춰서.' }[r])
+  rank: (H, s) => (s >= 5200 ? 'S' : s >= 3400 ? 'A' : s >= 1700 ? 'B' : 'C'),
+  stats(H) { return `금화 ${this.coins}개 · 포트홀 점프 ${this.hops}번 · 남은 목숨 ${Math.max(0, this.lives)}`; },
+  verdict(H) { return this.lives > 0 ? '해 질 때까지 긁힌 데 하나 없이 완주.' : '범퍼가 나갔어. 정비하고 다시 나가자.'; }
 });
