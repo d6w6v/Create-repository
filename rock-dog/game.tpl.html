@@ -1,0 +1,239 @@
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>돌 던지지 마</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Pen+Script&display=swap">
+<style>
+/* Layout: one sheet of grid paper. The drawing sits in the middle; everything else is ink on the same page. */
+:root { --paper: #f4f2ec; --ink: #1a1a1a; --grid: #e2dfd6; --soft: #77736a; --hand: "Nanum Pen Script", "Gaegu", "Apple SD Gothic Neo", cursive; color-scheme: light; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--hand); overflow: hidden; }
+#app { position: relative; height: 100%; }
+#cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
+.sheet {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 10px;
+  box-sizing: border-box; padding-block: 24px 7vh; text-align: center; pointer-events: none;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.sheet > * { pointer-events: auto; }
+.sheet img { width: min(78vw, 420px); height: auto; display: block; }
+.sheet p { margin: 0; font-size: clamp(22px, 5.4vw, 30px); line-height: 1.25; max-width: 22em; text-wrap: balance; }
+.sheet .small { font-size: clamp(18px, 4.4vw, 24px); color: var(--soft); }
+#over p.big { font-size: clamp(34px, 9vw, 54px); }
+button {
+  font: inherit; font-size: clamp(28px, 7vw, 38px); color: var(--ink); background: var(--paper); cursor: pointer;
+  padding: 2px 30px 6px; border: 3px solid var(--ink); border-radius: 255px 18px 225px 18px / 18px 225px 18px 255px;
+  transform: rotate(-2deg);
+}
+button:hover { transform: rotate(1deg) scale(1.04); }
+button:focus-visible { outline: 3px dashed var(--ink); outline-offset: 5px; }
+[hidden] { display: none !important; }
+</style>
+<div id="app">
+  <canvas id="cv"></canvas>
+  <div id="title" class="sheet">
+    <img src="{{CAP}}" alt="분노에 차서 마구 돌들을 던지다.">
+    <p>손가락이나 마우스로 연필 선을 돌려서<br>날아오는 돌을 막아줘.</p>
+    <button id="go" type="button">막아주기</button>
+    <p class="small">키보드는 ← → · 세 번 맞으면 끝</p>
+  </div>
+  <div id="over" class="sheet" hidden>
+    <p class="big" id="o-score"></p>
+    <p id="o-best"></p>
+    <button id="again" type="button">다시 막아주기</button>
+  </div>
+</div>
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const cv = $('#cv'), g = cv.getContext('2d');
+  const INK = '#1a1a1a', PAPER = '#f4f2ec', GRID = '#e2dfd6', HAND = '"Nanum Pen Script", "Gaegu", cursive';
+  const dog = new Image(); dog.src = '{{DOG}}';
+  const hash = n => { const x = Math.sin(n * 91.7 + 13.1) * 43758.5453; return x - Math.floor(x); };
+  let W = 0, H = 0, dpr = 1, cx = 0, cy = 0, dw = 200, R = 140, hitR = 60;
+  let mode = 'title', t = 0, last = 0, clock = 0, boil = 0;
+  let rocks = [], marks = [], score = 0, lives = 3, spawn = 1, ang = -Math.PI / 2, want = -Math.PI / 2, hurt = 0, keys = {}, uid = 1;
+
+  function resize() {
+    const r = cv.getBoundingClientRect();
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = r.width; H = r.height; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    dw = Math.min(W * 0.56, H * 0.34, 330);
+    cx = W / 2; cy = mode === 'title' ? H * 0.3 : H * 0.5;
+    R = dw * 0.74; hitR = dw * 0.3;
+  }
+
+  // --- sound: soft pencil-on-paper thuds, made on the spot
+  let ac = null;
+  function sound(kind) {
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+      const n = ac.currentTime, o = ac.createOscillator(), a = ac.createGain();
+      o.type = kind === 'hit' ? 'sawtooth' : 'triangle';
+      o.frequency.setValueAtTime(kind === 'hit' ? 150 : 420 + Math.random() * 120, n);
+      o.frequency.exponentialRampToValueAtTime(kind === 'hit' ? 45 : 160, n + 0.12);
+      a.gain.setValueAtTime(kind === 'hit' ? 0.35 : 0.2, n); a.gain.exponentialRampToValueAtTime(0.001, n + (kind === 'hit' ? 0.3 : 0.12));
+      o.connect(a); a.connect(ac.destination); o.start(n); o.stop(n + 0.32);
+    } catch (e) {}
+  }
+
+  // --- hand-drawn line helpers: every stroke re-wobbles a few times a second, like a flipbook
+  function wob(seed, amp) { return (hash(seed + boil * 57.3) - 0.5) * amp; }
+  function stroke(pts, seed, closed, width, fill) {
+    g.beginPath();
+    const n = pts.length, P = pts.map((p, i) => [p[0] + wob(seed + i * 2, 2.6), p[1] + wob(seed + i * 2 + 1, 2.6)]);
+    if (closed) {
+      g.moveTo((P[n - 1][0] + P[0][0]) / 2, (P[n - 1][1] + P[0][1]) / 2);
+      for (let i = 0; i < n; i++) { const q = P[(i + 1) % n]; g.quadraticCurveTo(P[i][0], P[i][1], (P[i][0] + q[0]) / 2, (P[i][1] + q[1]) / 2); }
+      g.closePath();
+    } else {
+      g.moveTo(P[0][0], P[0][1]);
+      for (let i = 1; i < n - 1; i++) g.quadraticCurveTo(P[i][0], P[i][1], (P[i][0] + P[i + 1][0]) / 2, (P[i][1] + P[i + 1][1]) / 2);
+      g.lineTo(P[n - 1][0], P[n - 1][1]);
+    }
+    if (fill) { g.fillStyle = fill; g.fill(); }
+    g.lineWidth = width || 2.6; g.strokeStyle = INK; g.lineCap = 'round'; g.lineJoin = 'round'; g.stroke();
+  }
+
+  function newRock(a) {
+    const r = dw * (0.085 + Math.random() * 0.075), n = 5 + Math.floor(Math.random() * 3);
+    const speed = Math.min(360, 150 + t * 3.4) * (dw / 230) * (0.85 + Math.random() * 0.3);
+    return { id: uid++, a, d: Math.hypot(W, H) / 2 + r + 20, sp: speed, r, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 6, out: false, passed: false,
+      shape: Array.from({ length: n }, (_, i) => 0.62 + hash(uid * 7 + i) * 0.6), dark: Math.random() < 0.35 };
+  }
+
+  function drawRock(k) {
+    const x = cx + Math.cos(k.a) * k.d, y = cy + Math.sin(k.a) * k.d, n = k.shape.length;
+    const pts = k.shape.map((m, i) => { const th = k.rot + i / n * Math.PI * 2; return [x + Math.cos(th) * k.r * m, y + Math.sin(th) * k.r * m]; });
+    stroke(pts, k.id * 31, true, 2.8, PAPER);
+    // scribbled shading, the way the eyes and nose are filled in
+    g.save(); g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.clip();
+    g.lineWidth = 2.2; g.strokeStyle = INK; g.beginPath();
+    const rows = k.dark ? 7 : 3;
+    for (let i = 0; i < rows; i++) {
+      const off = k.dark ? (i / (rows - 1) - 0.5) * 1.7 : 0.3 + i * 0.22, c = Math.cos(k.rot + 0.7), s = Math.sin(k.rot + 0.7);
+      const mx = x - s * off * k.r + wob(k.id + i, 2), my = y + c * off * k.r + wob(k.id + i + 9, 2);
+      g.moveTo(mx - c * k.r * 1.2, my - s * k.r * 1.2); g.lineTo(mx + c * k.r * 1.2, my + s * k.r * 1.2);
+    }
+    g.stroke(); g.restore();
+    // speed lines trailing behind an incoming rock
+    if (!k.out) for (let i = -1; i <= 1; i++) {
+      const px = -Math.sin(k.a) * i * k.r * 0.6, py = Math.cos(k.a) * i * k.r * 0.6, l0 = k.r * 1.5, l1 = k.r * (2.3 + hash(k.id + i + boil) * 1.2);
+      stroke([[x + px + Math.cos(k.a) * l0, y + py + Math.sin(k.a) * l0], [x + px + Math.cos(k.a) * l1, y + py + Math.sin(k.a) * l1]], k.id * 5 + i, false, 1.8);
+    }
+  }
+
+  function halfArc() { return Math.max(0.42, 0.66 - t * 0.004); }
+  function drawShield() {
+    const h = halfArc();
+    for (let pass = 0; pass < 3; pass++) {
+      const pts = [];
+      for (let i = 0; i <= 10; i++) { const th = ang - h + (i / 10) * h * 2, rr = R + (pass - 1) * 2.4; pts.push([cx + Math.cos(th) * rr, cy + Math.sin(th) * rr]); }
+      stroke(pts, 900 + pass * 40, false, pass === 1 ? 5 : 2.4);
+    }
+    for (const s of [-1, 1]) { const th = ang + s * h; stroke([[cx + Math.cos(th) * (R - 9), cy + Math.sin(th) * (R - 9)], [cx + Math.cos(th) * (R + 9), cy + Math.sin(th) * (R + 9)]], 990 + s, false, 3); }
+  }
+
+  function drawHeart(x, y, s, alive, seed) {
+    if (alive) stroke([[x, y + s * 0.9], [x - s, y - s * 0.1], [x - s * 0.55, y - s * 0.85], [x, y - s * 0.35], [x + s * 0.55, y - s * 0.85], [x + s, y - s * 0.1]], seed, true, 2.6, INK);
+    else { stroke([[x - s * 0.7, y - s * 0.7], [x + s * 0.7, y + s * 0.7]], seed, false, 2.6); stroke([[x + s * 0.7, y - s * 0.7], [x - s * 0.7, y + s * 0.7]], seed + 5, false, 2.6); }
+  }
+
+  function start() {
+    mode = 'play'; t = 0; score = 0; lives = 3; rocks = []; marks = []; spawn = 0.8; hurt = 0;
+    $('#title').hidden = true; $('#over').hidden = true; resize(); sound('block');
+  }
+  function end() {
+    mode = 'over';
+    let best = score;
+    try { best = Math.max(score, +localStorage.getItem('rock-dog-best') || 0); localStorage.setItem('rock-dog-best', best); } catch (e) {}
+    $('#o-score').textContent = `돌 ${score}개를 막아줬다.`;
+    $('#o-best').textContent = score >= best && score > 0 ? '지금까지 중에 제일 많이 막았다!' : `제일 많이 막은 날은 ${best}개.`;
+    $('#over').hidden = false; $('#again').focus();
+  }
+
+  function update(dt) {
+    t += dt; hurt = Math.max(0, hurt - dt);
+    const turn = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0);
+    if (turn) want += turn * 5 * dt;
+    let d = ((want - ang + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+    ang += d * Math.min(1, dt * 22);
+    spawn -= dt;
+    if (spawn <= 0) {
+      spawn = Math.max(0.36, 1.15 - t * 0.013) * (0.75 + Math.random() * 0.5);
+      const a = Math.random() * Math.PI * 2;
+      rocks.push(newRock(a));
+      if (t > 18 && Math.random() < Math.min(0.5, t / 120)) rocks.push(newRock(a + (Math.random() < 0.5 ? 1 : -1) * (0.5 + Math.random() * 0.8)));
+    }
+    const h = halfArc();
+    for (const k of rocks) {
+      k.rot += k.vr * dt;
+      if (k.out) { k.d += k.sp * dt; continue; }
+      k.d -= k.sp * dt;
+      if (!k.passed && k.d - k.r <= R) {
+        const diff = ((k.a - ang + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+        if (Math.abs(diff) <= h + (k.r / R) * 0.6) {
+          k.out = true; k.sp *= 1.5; k.a += diff * 0.9 + (Math.random() - 0.5) * 0.4; k.vr *= 3; score++; sound('block');
+          marks.push({ x: cx + Math.cos(k.a) * R, y: cy + Math.sin(k.a) * R, at: clock, kind: 'tak', seed: uid++ });
+        } else k.passed = true;
+      }
+      if (k.d <= hitR) {
+        k.dead = true; lives--; hurt = 0.5; sound('hit');
+        marks.push({ x: cx + Math.cos(k.a) * hitR * 1.5, y: cy + Math.sin(k.a) * hitR * 1.5 - 10, at: clock, kind: 'ouch', seed: uid++ });
+        if (lives <= 0) end();
+      }
+    }
+    rocks = rocks.filter(k => !k.dead && k.d < Math.hypot(W, H));
+  }
+
+  function draw() {
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = PAPER; g.fillRect(0, 0, W, H);
+    g.strokeStyle = GRID; g.lineWidth = 1; g.beginPath();
+    for (let x = (W / 2) % 56; x < W; x += 56) { g.moveTo(x, 0); g.lineTo(x, H); }
+    for (let y = (H / 2) % 56; y < H; y += 56) { g.moveTo(0, y); g.lineTo(W, y); }
+    g.stroke();
+    const sx = hurt ? (hash(clock * 60) - 0.5) * 12 * hurt * 2 : 0, sy = hurt ? (hash(clock * 60 + 3) - 0.5) * 12 * hurt * 2 : 0;
+    g.save(); g.translate(sx, sy);
+    if (dog.complete && dog.naturalWidth) {
+      const dh = dw * dog.naturalHeight / dog.naturalWidth, breathe = 1 + Math.sin(clock * 2) * 0.008;
+      g.save(); g.translate(cx, cy); g.rotate(hurt ? Math.sin(clock * 40) * 0.05 : 0); g.scale(1, breathe);
+      g.drawImage(dog, -dw * 0.47, -dh * 0.47, dw, dh); g.restore();
+    }
+    if (mode !== 'title') {
+      drawShield();
+      rocks.forEach(drawRock);
+      marks = marks.filter(m => clock - m.at < 0.5);
+      for (const m of marks) {
+        const a = (clock - m.at) / 0.5;
+        if (m.kind === 'tak') for (let i = 0; i < 5; i++) { const th = i * 1.26 + m.seed, r0 = 8 + a * 14, r1 = 18 + a * 26; stroke([[m.x + Math.cos(th) * r0, m.y + Math.sin(th) * r0], [m.x + Math.cos(th) * r1, m.y + Math.sin(th) * r1]], m.seed + i, false, 2.2); }
+        else { g.font = `${Math.round(dw * 0.2)}px ${HAND}`; g.fillStyle = INK; g.textAlign = 'center'; g.fillText('아야!', m.x, m.y - a * 16); }
+      }
+    }
+    g.restore();
+    if (mode !== 'title') {
+      g.font = `${Math.round(Math.min(40, W * 0.085))}px ${HAND}`; g.fillStyle = INK; g.textAlign = 'left'; g.textBaseline = 'top';
+      g.fillText(`막은 돌 ${score}개`, Math.max(18, W * 0.04), 16);
+      for (let i = 0; i < 3; i++) drawHeart(W - Math.max(26, W * 0.05) - i * 34, 36, 11, i < lives, 700 + i * 11);
+    }
+  }
+
+  function frame(ts) {
+    const dt = Math.min(0.05, (ts - last) / 1000 || 0); last = ts; clock += dt; boil = Math.floor(clock * 7) % 4;
+    if (mode === 'play') update(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  const aim = e => { const r = cv.getBoundingClientRect(); want = Math.atan2(e.clientY - r.top - cy, e.clientX - r.left - cx); };
+  addEventListener('pointermove', aim); addEventListener('pointerdown', aim);
+  addEventListener('keydown', e => {
+    keys[e.code] = true;
+    if (['ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  });
+  addEventListener('keyup', e => { keys[e.code] = false; });
+  addEventListener('resize', resize);
+  $('#go').addEventListener('click', start); $('#again').addEventListener('click', start);
+  window.__dog = { get s() { return { mode, rocks, ang, score, lives, t, cx, cy }; }, aim: a => { want = a; } };
+  resize(); requestAnimationFrame(frame);
+})();
+</script>
