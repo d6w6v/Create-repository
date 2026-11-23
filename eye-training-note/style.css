@@ -1650,3 +1650,28 @@ button.wk-item { cursor: pointer; }
 .slate-ov.nat.out .slup { transform: translateY(-101%); } .slate-ov.nat.out .sldown { transform: translateY(101%); }
 html.sln-open #app { animation: slnPage 0.9s cubic-bezier(0.3, 0.5, 0.3, 1) both; transform-origin: 50% 30vh; }
 @keyframes slnPage { 0% { opacity: 0.3; transform: scale(1.018); } 100% { opacity: 1; transform: none; } }
+
+/* ── 브리프 시작 전 화면 (bp-): 내 카드에서 뽑은 한 장을 크게, 그 아래 '이 컷으로 시작' ── */
+.bp { min-width: 0; }
+.bp-zoom { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; text-align: left; line-height: 0; }
+.bp-im { display: block; width: 100%; height: auto; max-height: min(62vh, 640px); object-fit: contain; object-position: 0 50%; }
+.bp-noim { padding: 40px 0; }
+.bp-sl .hs { color: #c4c4c4; }
+.bp-cap { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding-top: 14px; }
+.bp-m { display: block; font-family: var(--tt, ui-monospace, monospace); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--mute); line-height: 1.7; }
+.bp-d { display: block; font-size: 17px; letter-spacing: -0.01em; line-height: 1.35; word-break: keep-all; }
+.bp-cap .btn { white-space: nowrap; flex: none; }
+.bp-alt { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 16px; }
+.bp-lk { padding: 0 0 2px; border: 0; border-bottom: 1.5px solid #bbb; background: none; color: #555; font: inherit; font-size: 14px; cursor: pointer; }
+.bp-lk:hover { color: var(--ink); border-bottom-color: var(--ink); }
+.bp-panel { display: grid; gap: 10px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--ink); }
+.bp-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.bp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.bp-th { display: grid; gap: 3px; padding: 0 0 3px; border: 2px solid transparent; background: none; color: inherit; cursor: pointer; text-align: left; }
+.bp-th img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; filter: grayscale(1); }
+.bp-th:hover img, .bp-th[aria-pressed="true"] img { filter: none; } .bp-th[aria-pressed="true"] { border-color: var(--red, #e4002b); }
+@media (max-width: 620px) { .bp-cap { flex-direction: column; align-items: stretch; } .bp-cap .btn { text-align: center; } }
+/* 카드가 한 장도 없을 때의 안내판도 검은 상자 대신 흰 액자로 */
+#boss .heropic.poster { background: #fff; color: var(--ink); border: 1px solid var(--ink); }
+#boss .heropic.poster .pdesc { color: #444; }
+html[data-skin="school"] #boss-start, #boss-start { background: var(--ink); border-color: var(--ink); color: #fff; }

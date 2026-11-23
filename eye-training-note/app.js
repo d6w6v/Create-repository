@@ -12,7 +12,7 @@
     if (hand) document.documentElement.dataset.hand = '1'; else delete document.documentElement.dataset.hand;
     try { localStorage.setItem('eye-skin', name); } catch (e) { /* 기억 못 해도 그냥 진행 */ }
   }
-  const APP_VERSION = '83 · 멈칫 없앰';
+  const APP_VERSION = '84 · 브리프 시작 화면';
   try {
     // 교재 디자인을 기본으로 바꾸면서, 예전에 골라 둔 디자인을 한 번만 교재로 맞춘다
     if (localStorage.getItem('eye-skin-reset') !== '1') { localStorage.setItem('eye-skin', 'school'); localStorage.setItem('eye-skin-reset', '1'); }
@@ -924,6 +924,45 @@
       const slices = bCard ? h('div', { class: 'hslices', role: 'img', 'aria-label': `${hp.total}단계 중 ${cut}단계 끝냄` },
         STEPS.map((st, i) => h('span', { class: 'hs' + (i < cut ? ' done' : i === cut && !beaten ? ' next' : '') }, pad(i + 1, 2)))) : null;
       if (slices && fxSrc && fxOn('band')) fxBand(slices, fxSrc, fxFresh());
+      /* 시작 전 화면: 아직 끝내지 않은 내 카드 중 한 장을 뽑아 크게 보여 준다. 어느 컷이 주제에 맞는지는 내가 보고 정한다 (앱은 무작위로 뽑기만 한다) */
+      const eligible = bCard ? [] : cards.filter((c) => !c.boss && c.type !== 'video' && !cardDone(c) && cardSrc(c));
+      let bp = null;
+      if (eligible.length) {
+        bp = h('div', { class: 'bp', id: 'boss-pick' });
+        let chosen = eligible.find((c) => c.id === briefPickId) || eligible[Math.floor(Math.random() * eligible.length)];
+        let panelOpen = false; const find = { q: '', tag: '', more: 1 };
+        const start = async () => { const c = chosen; c.boss = wid; c.mode = 'deep'; c.updatedAt = Date.now();
+          try { await store.put('cards', c); } catch (e) { toast('저장하지 못했어요. 기기 저장 공간을 확인해 주세요.'); return; }
+          briefPickId = null; toast(`브리프 시작: ${bName}`); location.hash = 'card-' + c.id; };
+        const link = (id, label, fn) => h('button', { class: 'bp-lk', type: 'button', id, onclick: fn }, label);
+        const drawBp = () => { briefPickId = chosen.id; const c = chosen;
+          const img = h('img', { class: 'bp-im', src: cardSrc(c), alt: '', onerror: () => { img.replaceWith(h('div', { class: 'bp-noim note' }, '이 컷의 이미지를 불러올 수 없어요. 다른 컷을 골라 주세요.')); } });
+          cardImage(c).then((full) => { if (!full || full === img.src || chosen !== c) return; const pre = new Image(); pre.onload = () => { if (chosen === c && img.isConnected) img.src = full; }; pre.src = full; }).catch(() => {});
+          const kids = [h('button', { class: 'bp-zoom', type: 'button', 'aria-label': '크게 보기', onclick: () => openZoom(img.src) }, img),
+            h('div', { class: 'hslices bp-sl', 'aria-hidden': 'true' }, STEPS.map((st, i) => h('span', { class: 'hs' }, pad(i + 1, 2)))),
+            h('div', { class: 'bp-cap' }, h('div', {}, h('span', { class: 'bp-m' }, `No.${pad(c.no, 3)} · 내 카드에서 뽑은 컷`), h('strong', { class: 'bp-d' }, bDesc)),
+              h('button', { class: 'btn solid', type: 'button', id: 'boss-start', onclick: start }, '이 컷으로 시작 →')),
+            h('div', { class: 'bp-alt' },
+              eligible.length > 1 ? link('boss-shuffle', '다른 컷 ↻', () => { let n = chosen; while (n === chosen) n = eligible[Math.floor(Math.random() * eligible.length)]; chosen = n; drawBp(); }) : null,
+              eligible.length > 1 ? link('boss-choose', panelOpen ? '고르기 닫기' : '직접 고르기', () => { panelOpen = !panelOpen; drawBp(); }) : null,
+              link('boss-new', '새 이미지 올리기', openBoss))];
+          if (panelOpen) { // 직접 고르기: 번호·태그·쓴 단어·출처로 찾는다
+            const tagCount = new Map(); for (const x of eligible) for (const t of x.tags) tagCount.set(t, (tagCount.get(t) || 0) + 1);
+            const grid = h('div', { class: 'bp-grid', id: 'boss-grid' }); const count = h('span', { class: 'bp-m' }); const more = h('div', {}); const tags = h('div', { class: 'bp-tags' });
+            const drawGrid = () => { const terms = find.q.toLowerCase().split(/\s+/).filter(Boolean);
+              const pool = eligible.filter((x) => (!find.tag || x.tags.includes(find.tag)) && (!terms.length || (() => { const hay = (cardText(x) + ' no.' + pad(x.no, 3) + ' ' + x.no).toLowerCase(); return terms.every((t) => hay.includes(t.replace(/^#/, ''))); })()));
+              const shown = pool.slice(0, 18 * find.more);
+              grid.replaceChildren(...shown.map((x) => h('button', { class: 'bp-th', type: 'button', 'aria-pressed': String(x === chosen), title: `No.${pad(x.no, 3)}`, onclick: () => { chosen = x; panelOpen = false; drawBp(); document.getElementById('boss')?.scrollIntoView({ block: 'start' }); } },
+                h('img', { src: cardSrc(x), alt: '', loading: 'lazy' }), h('span', { class: 'bp-m' }, `No.${pad(x.no, 3)}`))));
+              count.textContent = terms.length || find.tag ? `찾은 컷 ${pool.length}장` : `아직 끝내지 않은 컷 ${pool.length}장`;
+              more.replaceChildren(pool.length > shown.length ? h('button', { class: 'btn small quiet', type: 'button', onclick: () => { find.more++; drawGrid(); } }, `${pool.length - shown.length}장 더 보기`) : null);
+              tags.replaceChildren(...[...tagCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([t, n]) => h('button', { class: 'btn small' + (find.tag === t ? ' on' : ''), type: 'button', onclick: () => { find.tag = find.tag === t ? '' : t; find.more = 1; drawGrid(); } }, `#${t} ${n}`))); };
+            const search = h('input', { class: 'text', id: 'boss-search', type: 'search', value: find.q, placeholder: '찾기: 번호, 태그, 내가 쓴 단어, 출처', 'aria-label': '브리프에 쓸 컷 찾기', oninput: () => { find.q = search.value; find.more = 1; drawGrid(); } });
+            drawGrid(); kids.push(h('div', { class: 'bp-panel' }, search, tags, count, grid, more));
+          }
+          bp.replaceChildren(...kids); };
+        drawBp();
+      }
       const pzPick = h('div', { class: 'pzpick', id: 'puzzle-pick' });
       const drawPick = () => pzPick.replaceChildren(h('span', { class: 'flabel' }, '퍼즐 모양'),
         ...PUZZLES.map(([k, name]) => h('button', { class: 'btn small' + (k === puzzleKind ? ' on' : ''), type: 'button', id: 'puzzle-' + k, 'aria-pressed': String(k === puzzleKind), title: '누르면 끝까지 풀리는 모습을 미리 보여 줘요',
@@ -934,13 +973,14 @@
       const briefSec = h('section', { class: 'sec', id: 'boss' },
         h('header', {},
           h('div', { class: 'bhead' }, h('h2', {}, '이번 주 브리프'),
-            bCard ? h('span', { class: 'btitle' }, h('strong', {}, bName), h('span', { class: 'bko' }, bKo), h('span', { class: 'hcount mono' }, `${cut}/${hp.total}`)) : null),
+            bCard ? h('span', { class: 'btitle' }, h('strong', {}, bName), h('span', { class: 'bko' }, bKo), h('span', { class: 'hcount mono' }, `${cut}/${hp.total}`))
+              : bp ? h('span', { class: 'btitle' }, h('strong', {}, bName), h('span', { class: 'bko' }, bKo)) : null),
           h('span', { class: 'chip-state' + (beaten ? ' done' : '') }, beaten ? '완료' : bCard ? '진행 중' : '시작 전')),
         h('div', { class: 'hero', id: 'hero' },
-          h('div', { class: 'heroleft' }, pic, slices, drawPuzzle ? pzPick : null),
+          h('div', { class: 'heroleft' }, bp || pic, slices, drawPuzzle ? pzPick : null),
           h('div', { class: 'heroright' },
             h('div', { class: 'glance', id: 'brief-info' },
-              h('p', { class: 'missiontext' }, bCard ? bDesc : '이 주제에 맞는 이미지를 직접 골라 오면 시작돼요.'),
+              h('p', { class: 'missiontext' }, bCard ? bDesc : bp ? '컷을 고르면 이번 주가 시작돼요.' : '이 주제에 맞는 이미지를 직접 골라 오면 시작돼요.'),
               h('p', { class: 'note' }, beaten ? '11단계를 다 끝냈어요.' : '단계를 하나 끝낼 때마다 이미지가 한 조각씩 풀려요.'),
               h('dl', { class: 'facts' },
                 fact('방식', '깊게 파기'),
@@ -949,7 +989,7 @@
                 fact('보상', beaten ? '+150 XP 받음' : '+150 XP')),
               h('div', { class: 'row' }, bCard
                 ? h('button', { class: 'btn small', type: 'button', id: 'boss-open', onclick: openBoss }, beaten ? `완료한 카드 보기 (No.${pad(bCard.no, 3)})` : `이어서 쓰기 (No.${pad(bCard.no, 3)})`)
-                : h('button', { class: 'btn small', type: 'button', id: 'boss-new', onclick: openBoss }, '새 카드로 시작'))),
+                : bp ? null : h('button', { class: 'btn small', type: 'button', id: 'boss-new', onclick: openBoss }, '새 카드로 시작'))),
             box)));
       wrap.append(playerBar(g, true), briefSec);
     }
@@ -3045,6 +3085,7 @@
   const bossOf = (wid) => BOSSES[[...wid].reduce((x, ch) => x * 31 + ch.charCodeAt(0), 3) % BOSSES.length];
   const bossBeaten = (c) => !!c.boss && c.mode === 'deep' && cardDone(c) && c.unknown.length <= 3;
   function bossHp(c) { const vs = STEPS; let n = 0; for (const st of vs) { if (stepDone(c, st)) n++; else break; } return { left: vs.length - n, total: vs.length }; }
+  let briefPickId = null; // 시작 전 화면에서 지금 보여 주는 컷 (화면을 다시 그려도 그대로 두려고)
   let pendingBoss = false; // "새 카드로 도전"을 눌렀을 때 다음 새 카드에 보스 표시를 한다
 
   /* ───────── 키우기: 내 필름. 연습한 날마다 한 컷씩 찍혀서 36컷이 되면 한 롤이 된다 ───────── */
